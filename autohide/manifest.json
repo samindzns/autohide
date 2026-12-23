@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Autohide",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Hides all of Chrome's bars while you work. Touch the top of the screen to see your tabs.",
   "minimum_chrome_version": "116",
   "permissions": ["tabs", "storage", "scripting", "favicon"],
@@ -22,6 +22,14 @@
     "toggle": {
       "suggested_key": { "default": "Alt+Shift+F" },
       "description": "Turn Autohide on or off"
+    },
+    "next-tab": {
+      "suggested_key": { "default": "Ctrl+Shift+Period" },
+      "description": "Slide to the next tab"
+    },
+    "previous-tab": {
+      "suggested_key": { "default": "Ctrl+Shift+Comma" },
+      "description": "Slide to the previous tab"
     }
   }
 }

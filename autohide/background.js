@@ -82,7 +82,9 @@ chrome.runtime.onInstalled.addListener(start);
 chrome.runtime.onStartup.addListener(start);
 chrome.action.onClicked.addListener(async () => setOn(!(await isOn())));
 chrome.commands.onCommand.addListener(async (name) => {
-  if (name === "toggle") setOn(!(await isOn()));
+  if (name === "toggle") return setOn(!(await isOn()));
+  const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+  step(win.id, name === "next-tab" ? 1 : -1);
 });
 
 chrome.windows.onFocusChanged.addListener((id) => {
@@ -138,24 +140,60 @@ async function listTabs(windowId) {
   }));
 }
 
+// Go to the tab on the right (1) or left (-1), wrapping round at the ends.
+const step = (windowId, direction) =>
+  switchTab(windowId, (tabs, from) => ({
+    id: tabs[(from + direction + tabs.length) % tabs.length].id,
+    direction,
+  }));
+
+let switching = Promise.resolve();
+const switchTab = (windowId, pick) =>
+  (switching = switching
+    .then(() => slideTo(windowId, pick))
+    .catch((e) => console.debug("Autohide:", e.message)));
+
+// A page can't animate another tab away, so the next tab does the whole slide: while it
+// is still hidden we give it a picture of this tab to cover itself with. When it appears
+// it looks identical to the tab you left, then slides the picture out and itself in.
+// It draws its tab bar in advance for the same reason.
+async function slideTo(windowId, pick) {
+  const tabs = await listTabs(windowId);
+  const from = tabs.findIndex((t) => t.active);
+  const { id, bar = false, scroll = 0, direction } = pick(tabs, from);
+  if (id === tabs[from].id) return;
+  const to = tabs.findIndex((t) => t.id === id);
+
+  const [current, next] = await Promise.all([chrome.tabs.get(tabs[from].id), chrome.tabs.get(id)]);
+  if ((await canHide(next)) && (await canHide(current))) {
+    // Chrome allows two pictures a second. Past that, the switch is instant.
+    const picture = await chrome.tabs
+      .captureVisibleTab(windowId, { format: "jpeg", quality: 90 })
+      .catch(() => null);
+    const message = {
+      type: "prepare",
+      on: await isOn(),
+      bar,
+      scroll,
+      picture,
+      direction: direction ?? Math.sign(to - from),
+      tabs: bar ? tabs.map((t) => ({ ...t, active: t.id === id })) : null,
+    };
+    await Promise.race([
+      send(id, message),
+      new Promise((done) => setTimeout(done, 300)), // never hold up a switch for a busy page
+    ]);
+  }
+  await chrome.tabs.update(id, { active: true });
+}
+
 const handlers = {
   hello: (msg, tab) => {
     if (tab.active) sync(tab.windowId);
   },
   list: (msg, tab) => listTabs(tab.windowId),
-  activate: async (msg, tab) => {
-    // Draw the open bar in the next tab while it is still hidden, then switch.
-    // The bar is already in place when the tab appears, so nothing flickers.
-    const next = await chrome.tabs.get(msg.id);
-    if (await canHide(next)) {
-      const tabs = (await listTabs(tab.windowId)).map((t) => ({ ...t, active: t.id === msg.id }));
-      await Promise.race([
-        send(msg.id, { type: "prepare", tabs, scroll: msg.scroll }),
-        new Promise((done) => setTimeout(done, 200)), // never hold up a switch for a busy page
-      ]);
-    }
-    await chrome.tabs.update(msg.id, { active: true });
-  },
+  activate: (msg, tab) => switchTab(tab.windowId, () => ({ id: msg.id, bar: true, scroll: msg.scroll })),
+  step: (msg, tab) => step(tab.windowId, msg.direction),
   close: (msg) => chrome.tabs.remove(msg.id),
   create: (msg, tab) => chrome.tabs.create({ windowId: tab.windowId }),
   off: () => setOn(false),

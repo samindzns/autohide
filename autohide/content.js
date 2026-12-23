@@ -5,10 +5,15 @@
   const EDGE = 2; // px from the top that counts as touching the edge
   const OPEN_DELAY = 120; // ms, so passing over the edge doesn't open it
   const CLOSE_DELAY = 350;
+  const SLIDE = 420; // ms
 
   const css = `
     :host {
-      all: initial !important;
+      all: initial;
+      visibility: visible !important;
+      opacity: 1 !important;
+      transform: none !important;
+      filter: none !important;
       display: block !important;
       position: fixed !important;
       inset: 0 0 auto 0 !important;
@@ -228,16 +233,106 @@
   }
 
   // Called while this tab is still hidden, just before Chrome switches to it.
-  async function prepare({ tabs, scroll }) {
-    stopClosing();
-    on = open = true;
-    raise();
-    arm();
-    draw(tabs);
-    bar.classList.add("instant", "open");
-    list.scrollLeft = scroll;
-    showActive();
-    await Promise.allSettled([...items.values()].map(({ img }) => img.decode()));
+  async function prepare(msg) {
+    if (!document.hidden) return; // arrived too late, the tab is already showing
+    if (msg.bar && msg.on) {
+      stopClosing();
+      on = open = true;
+      raise();
+      arm();
+      draw(msg.tabs);
+      bar.classList.add("instant", "open");
+      list.scrollLeft = msg.scroll;
+      showActive();
+    }
+    const icons = [...items.values()].map(({ img }) => img.decode());
+    await Promise.allSettled([cover(msg), ...(msg.bar ? icons : [])]);
+  }
+
+  let picture = null; // the tab being left, drawn over this page until the slide starts
+
+  function uncover() {
+    clearTimeout(picture?.timer);
+    picture?.host.remove();
+    picture = null;
+  }
+
+  async function cover({ picture: url, direction }) {
+    uncover();
+    if (!url || !document.startViewTransition) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const bytes = Uint8Array.from(atob(url.split(",")[1]), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+    if (!document.hidden) return;
+
+    const cover = document.createElement("autohide-picture");
+    cover.popover = "manual";
+    // Closed, like the bar: this page must not see a picture of another tab.
+    const root = cover.attachShadow({ mode: "closed" });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+      :host { all: initial !important; display: block !important; position: fixed !important;
+        inset: 0 !important; width: 100vw !important; height: 100vh !important; margin: 0 !important;
+        overflow: hidden !important; z-index: 2147483647 !important; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+    `);
+    root.adoptedStyleSheets = [sheet];
+    const canvas = el("canvas", "", { width: bitmap.width, height: bitmap.height });
+    canvas.getContext("2d").drawImage(bitmap, 0, 0);
+    root.append(canvas);
+    document.documentElement.append(cover);
+    cover.showPopover();
+    if (open) raise(); // keep the bar above the picture
+    // If the switch never happens, don't leave the picture behind.
+    picture = { host: cover, direction, timer: setTimeout(uncover, 3000) };
+  }
+
+  function slide() {
+    if (!picture) return;
+    const out = picture.direction < 0 ? "calc(100% + 24px)" : "calc(-100% - 24px)";
+    const from = picture.direction < 0 ? "calc(-100% - 24px)" : "calc(100% + 24px)";
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+      :root { view-transition-name: root !important; }
+      :not(:root, autohide-bar) { view-transition-name: none !important; }
+      @keyframes autohide-out { to { transform: translateX(${out}); } }
+      @keyframes autohide-in { from { transform: translateX(${from}); } }
+      ::view-transition { background: #111 !important; }
+      ::view-transition-group(*) { animation: none !important; }
+      ::view-transition-old(root), ::view-transition-new(root) {
+        animation: autohide-out ${SLIDE}ms cubic-bezier(.32, .72, 0, 1) both !important;
+        mix-blend-mode: normal !important; opacity: 1 !important;
+      }
+      ::view-transition-new(root) { animation-name: autohide-in !important; }
+      ::view-transition-old(autohide-bar) { display: none !important; }
+      ::view-transition-new(autohide-bar) { animation: none !important; opacity: 1 !important; }
+    `);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    // An open bar stays put while the pages move underneath it.
+    if (open) host.style.viewTransitionName = "autohide-bar";
+    const cleanUp = () => {
+      uncover();
+      host?.style.removeProperty("view-transition-name");
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
+    };
+    try {
+      const transition = document.startViewTransition(uncover);
+      transition.ready.catch(() => {}); // skipped: the page simply appears
+      transition.finished.then(cleanUp, cleanUp);
+    } catch {
+      cleanUp();
+    }
+  }
+
+  // Ctrl+Right and Ctrl+Left, except where they already move the text cursor.
+  function onKey(e) {
+    if (!on || !alive() || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const target = e.composedPath()[0];
+    if (target.isContentEditable || target.matches?.("input, textarea, select, [role=textbox]")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) ask("step", { direction: e.key === "ArrowRight" ? 1 : -1 });
   }
 
   function hide() {
@@ -298,13 +393,16 @@
 
   function destroy() {
     hide();
+    uncover();
     window.removeEventListener("mousemove", onMove, true);
+    window.removeEventListener("keydown", onKey, true);
     document.documentElement.removeEventListener("mouseleave", onLeave);
     host?.remove();
     globalThis.__autohide = false;
   }
 
   window.addEventListener("mousemove", onMove, true);
+  window.addEventListener("keydown", onKey, true);
   document.documentElement.addEventListener("mouseleave", onLeave);
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -327,8 +425,9 @@
 
   // A tab you leave shouldn't still have its bar open when you come back.
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) hide();
-    else if (open) closeSoon(1500); // stays if the pointer is on the bar
+    if (document.hidden) return hide();
+    slide();
+    if (open) closeSoon(1500); // stays if the pointer is on the bar
   });
 
   ask("hello");
