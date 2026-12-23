@@ -27,3 +27,13 @@ To use it on PDFs and other files on your computer, open the extension's **Detai
 ## Permissions
 
 Autohide needs access to all sites so it can notice the mouse at the top of any page, and to your tabs so it can list them. It makes no network requests of its own and collects nothing.
+
+## Made by
+
+**Samin Yeaser Nuhas**, brand designer at [MarkApart](https://www.markapart.com/).
+
+- **Website:** [markapart.com](https://www.markapart.com/)
+- **Portfolio:** [Case studies](https://www.markapart.com/case-studies)
+- **LinkedIn:** [samindzns](https://www.linkedin.com/in/samindzns/)
+- **Instagram:** [@samin_dzns](https://www.instagram.com/samin_dzns)
+- **Dribbble:** [samin_dzns](https://dribbble.com/samin_dzns)
