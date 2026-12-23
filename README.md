@@ -15,7 +15,7 @@ To use it on PDFs and other files on your computer, open the extension's **Detai
 ## Use
 
 - **See your tabs:** move the mouse to the very top of the screen. You can switch, close or open tabs.
-- **Slide between tabs:** press `Ctrl+Shift+.` (`Ctrl` and `>`) for the next tab and `Ctrl+Shift+,` for the previous one. `Ctrl+→` and `Ctrl+←` work too, except while you are typing, where they still move the cursor. You can change the first pair at `chrome://extensions/shortcuts`.
+- **Slide between tabs:** press `Ctrl+Shift+.` (`Ctrl` and `>`) for the next tab and `Ctrl+Shift+,` for the previous one. `Ctrl+→` and `Ctrl+←` work too without any setup, except while you are typing, where they still move the cursor, and sometimes in PDFs. Clicking a tab in the top bar switches instantly.
 - **Turn it on or off:** press `Alt+Shift+F` or click the extension icon. `F11` also turns it off.
 
 ## Good to know

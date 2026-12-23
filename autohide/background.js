@@ -24,6 +24,9 @@ async function canHide(tab) {
   if (await send(tab.id, { type: "ping" })) return true;
   try {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+    chrome.scripting
+      .executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["keys.js"] })
+      .catch(() => {});
     return true;
   } catch {
     return false;
@@ -82,7 +85,7 @@ chrome.runtime.onInstalled.addListener(start);
 chrome.runtime.onStartup.addListener(start);
 chrome.action.onClicked.addListener(async () => setOn(!(await isOn())));
 chrome.commands.onCommand.addListener(async (name) => {
-  if (name === "toggle") return setOn(!(await isOn()));
+  if (name === "on-off") return setOn(!(await isOn()));
   const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
   step(win.id, name === "next-tab" ? 1 : -1);
 });
@@ -162,21 +165,23 @@ async function slideTo(windowId, pick) {
   const from = tabs.findIndex((t) => t.active);
   const { id, bar = false, scroll = 0, direction } = pick(tabs, from);
   if (id === tabs[from].id) return;
-  const to = tabs.findIndex((t) => t.id === id);
 
   const [current, next] = await Promise.all([chrome.tabs.get(tabs[from].id), chrome.tabs.get(id)]);
   if ((await canHide(next)) && (await canHide(current))) {
-    // Chrome allows two pictures a second. Past that, the switch is instant.
-    const picture = await chrome.tabs
-      .captureVisibleTab(windowId, { format: "jpeg", quality: 90 })
-      .catch(() => null);
+    // Only the shortcuts slide; clicking a tab in the bar switches instantly.
+    // Chrome allows two pictures a second. Past that, the shortcuts are instant too.
+    const picture =
+      direction &&
+      (await chrome.tabs
+        .captureVisibleTab(windowId, { format: "jpeg", quality: 90 })
+        .catch(() => null));
     const message = {
       type: "prepare",
       on: await isOn(),
       bar,
       scroll,
       picture,
-      direction: direction ?? Math.sign(to - from),
+      direction,
       tabs: bar ? tabs.map((t) => ({ ...t, active: t.id === id })) : null,
     };
     await Promise.race([

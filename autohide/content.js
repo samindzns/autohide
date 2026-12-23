@@ -1,6 +1,9 @@
 (() => {
-  if (globalThis.__autohide) return;
-  globalThis.__autohide = true;
+  // After the extension is reloaded, open tabs still hold the old, disconnected copy.
+  // Clear it away and take over.
+  if (typeof globalThis.__autohide === "function") globalThis.__autohide();
+  document.querySelectorAll("autohide-bar, autohide-picture").forEach((old) => old.remove());
+  globalThis.__autohide = destroy;
 
   const EDGE = 2; // px from the top that counts as touching the edge
   const OPEN_DELAY = 120; // ms, so passing over the edge doesn't open it
@@ -282,7 +285,6 @@
     root.append(canvas);
     document.documentElement.append(cover);
     cover.showPopover();
-    if (open) raise(); // keep the bar above the picture
     // If the switch never happens, don't leave the picture behind.
     picture = { host: cover, direction, timer: setTimeout(uncover, 3000) };
   }
@@ -294,7 +296,7 @@
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`
       :root { view-transition-name: root !important; }
-      :not(:root, autohide-bar) { view-transition-name: none !important; }
+      :not(:root) { view-transition-name: none !important; }
       @keyframes autohide-out { to { transform: translateX(${out}); } }
       @keyframes autohide-in { from { transform: translateX(${from}); } }
       ::view-transition { background: #111 !important; }
@@ -304,15 +306,10 @@
         mix-blend-mode: normal !important; opacity: 1 !important;
       }
       ::view-transition-new(root) { animation-name: autohide-in !important; }
-      ::view-transition-old(autohide-bar) { display: none !important; }
-      ::view-transition-new(autohide-bar) { animation: none !important; opacity: 1 !important; }
     `);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    // An open bar stays put while the pages move underneath it.
-    if (open) host.style.viewTransitionName = "autohide-bar";
     const cleanUp = () => {
       uncover();
-      host?.style.removeProperty("view-transition-name");
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
     };
     try {
@@ -322,17 +319,6 @@
     } catch {
       cleanUp();
     }
-  }
-
-  // Ctrl+Right and Ctrl+Left, except where they already move the text cursor.
-  function onKey(e) {
-    if (!on || !alive() || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const target = e.composedPath()[0];
-    if (target.isContentEditable || target.matches?.("input, textarea, select, [role=textbox]")) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (!e.repeat) ask("step", { direction: e.key === "ArrowRight" ? 1 : -1 });
   }
 
   function hide() {
@@ -395,14 +381,11 @@
     hide();
     uncover();
     window.removeEventListener("mousemove", onMove, true);
-    window.removeEventListener("keydown", onKey, true);
     document.documentElement.removeEventListener("mouseleave", onLeave);
     host?.remove();
-    globalThis.__autohide = false;
   }
 
   window.addEventListener("mousemove", onMove, true);
-  window.addEventListener("keydown", onKey, true);
   document.documentElement.addEventListener("mouseleave", onLeave);
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
