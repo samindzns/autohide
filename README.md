@@ -37,3 +37,5 @@ Autohide needs access to all sites so it can notice the mouse at the top of any 
 - **LinkedIn:** [samindzns](https://www.linkedin.com/in/samindzns/)
 - **Instagram:** [@samin_dzns](https://www.instagram.com/samin_dzns)
 - **Dribbble:** [samin_dzns](https://dribbble.com/samin_dzns)
+- **X:** [@saminyesser](https://x.com/saminyesser)
+- **Pinterest:** [samin_dzns](https://www.pinterest.com/samin_dzns)
