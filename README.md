@@ -1,0 +1,28 @@
+# Autohide
+
+A Chrome extension for focused work. It hides all of Chrome's bars, the way Windows can auto-hide the taskbar. Touch the top of the screen and your tabs slide down. Move away and they're gone.
+
+## Install
+
+1. Download this repository (**Code > Download ZIP**) and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `autohide` folder.
+
+Keep the folder where it is, because Chrome runs the extension from there. Needs Chrome 116 or newer.
+
+To use it on PDFs and other files on your computer, open the extension's **Details** and turn on **Allow access to file URLs**.
+
+## Use
+
+- **See your tabs:** move the mouse to the very top of the screen. You can switch, close or open tabs.
+- **Turn it on or off:** press `Alt+Shift+F` or click the extension icon. `F11` also turns it off.
+
+## Good to know
+
+- Chrome doesn't let extensions hide its bars one by one. Autohide puts the window in full screen and shows its own tab bar.
+- New tabs, Chrome's settings pages and the Chrome Web Store keep the normal bars, because extensions can't run there.
+- Chrome shows its own short "press F11 to exit" message. Extensions can't remove it.
+
+## Permissions
+
+Autohide needs access to all sites so it can notice the mouse at the top of any page, and to your tabs so it can list them. It makes no network requests of its own and collects nothing.
