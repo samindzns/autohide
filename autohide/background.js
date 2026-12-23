@@ -62,6 +62,7 @@ const sync = (windowId) => enqueue(() => syncWindow(windowId));
 async function setOn(on) {
   await chrome.storage.local.set({ on });
   await showStatus();
+  if (!on) await forgetPictures();
   if (on) {
     const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
     return sync(win.id);
@@ -156,6 +157,60 @@ const switchTab = (windowId, pick) =>
     .then(() => slideTo(windowId, pick))
     .catch((e) => console.debug("Autohide:", e.message)));
 
+// Taking a picture of a tab can take half a second, far too long to wait after a key press.
+// So the page asks for one whenever it has been still for a moment (see content.js), and it
+// is ready when you switch. Pictures live in memory only and are gone when Chrome closes.
+const KEEP = 8;
+const pictureKey = (tabId) => `picture-${tabId}`;
+const capture = (windowId) =>
+  chrome.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 70 }).catch(() => null);
+const wait = (ms) => new Promise((done) => setTimeout(done, ms, null));
+const changedAt = new Map(); // tab id -> when its page last moved
+
+async function takePicture(tab) {
+  if (!(await isOn())) return;
+  const started = Date.now();
+  const active = async () => (await chrome.tabs.query({ active: true, windowId: tab.windowId }))[0];
+  if ((await active())?.id !== tab.id) return;
+  const data = await capture(tab.windowId);
+  const now = await active();
+  if (!data || now?.id !== tab.id) return; // switched meanwhile: this may show another tab
+  if ((changedAt.get(tab.id) ?? 0) > started) return;
+
+  const { pictured = [] } = await chrome.storage.session.get("pictured");
+  const order = [tab.id, ...pictured.filter((id) => id !== tab.id)];
+  await chrome.storage.session.remove(order.slice(KEEP).map(pictureKey));
+  const picture = { data, url: now.url };
+  await chrome.storage.session
+    .set({ [pictureKey(tab.id)]: picture, [`fresh-${tab.id}`]: true, pictured: order.slice(0, KEEP) })
+    .catch(forgetPictures); // out of room
+}
+
+async function forgetPictures() {
+  const { pictured = [] } = await chrome.storage.session.get("pictured");
+  await chrome.storage.session.remove(["pictured", ...pictured.map(pictureKey)]);
+}
+
+function markChanged(tab) {
+  changedAt.set(tab.id, Date.now());
+  return chrome.storage.session.set({ [`fresh-${tab.id}`]: false });
+}
+
+async function pictureOf(tab) {
+  const key = pictureKey(tab.id);
+  const freshKey = `fresh-${tab.id}`;
+  const saved = await chrome.storage.session.get([key, freshKey]);
+  const picture = saved[key]?.url === tab.url ? saved[key].data : null;
+  if (picture && saved[freshKey]) return picture;
+  // The page has just moved. Try for a new picture briefly, then settle for the last one.
+  return (await Promise.race([capture(tab.windowId), wait(100)])) ?? picture;
+}
+
+chrome.tabs.onRemoved.addListener((id) => {
+  changedAt.delete(id);
+  chrome.storage.session.remove([pictureKey(id), `fresh-${id}`]);
+});
+
 // A page can't animate another tab away, so the next tab does the whole slide: while it
 // is still hidden we give it a picture of this tab to cover itself with. When it appears
 // it looks identical to the tab you left, then slides the picture out and itself in.
@@ -167,14 +222,13 @@ async function slideTo(windowId, pick) {
   if (id === tabs[from].id) return;
 
   const [current, next] = await Promise.all([chrome.tabs.get(tabs[from].id), chrome.tabs.get(id)]);
-  if ((await canHide(next)) && (await canHide(current))) {
-    // Only the shortcuts slide; clicking a tab in the bar switches instantly.
-    // Chrome allows two pictures a second. Past that, the shortcuts are instant too.
-    const picture =
-      direction &&
-      (await chrome.tabs
-        .captureVisibleTab(windowId, { format: "jpeg", quality: 90 })
-        .catch(() => null));
+  // Only the shortcuts slide; clicking a tab in the bar switches instantly.
+  const [nextReady, currentReady, picture] = await Promise.all([
+    canHide(next),
+    canHide(current),
+    direction ? pictureOf(current) : null,
+  ]);
+  if (nextReady && currentReady && (bar || picture)) {
     const message = {
       type: "prepare",
       on: await isOn(),
@@ -186,7 +240,7 @@ async function slideTo(windowId, pick) {
     };
     await Promise.race([
       send(id, message),
-      new Promise((done) => setTimeout(done, 300)), // never hold up a switch for a busy page
+      wait(200), // never hold up a switch for a busy page
     ]);
   }
   await chrome.tabs.update(id, { active: true });
@@ -198,6 +252,8 @@ const handlers = {
   },
   list: (msg, tab) => listTabs(tab.windowId),
   activate: (msg, tab) => switchTab(tab.windowId, () => ({ id: msg.id, bar: true, scroll: msg.scroll })),
+  changed: (msg, tab) => markChanged(tab),
+  still: (msg, tab) => takePicture(tab),
   step: (msg, tab) => step(tab.windowId, msg.direction),
   close: (msg) => chrome.tabs.remove(msg.id),
   create: (msg, tab) => chrome.tabs.create({ windowId: tab.windowId }),

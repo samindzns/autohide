@@ -8,7 +8,7 @@
   const EDGE = 2; // px from the top that counts as touching the edge
   const OPEN_DELAY = 120; // ms, so passing over the edge doesn't open it
   const CLOSE_DELAY = 350;
-  const SLIDE = 420; // ms
+  const SLIDE = 240; // ms
 
   const css = `
     :host {
@@ -321,11 +321,32 @@
     }
   }
 
+  // Tell the background when the page moves and when it is still again, so it always has
+  // an up-to-date picture ready for the slide.
+  const STILL = 400; // ms
+  let stillTimer = null;
+
+  function moved() {
+    if (!on || document.hidden || !alive()) return;
+    if (stillTimer === null) ask("changed");
+    clearTimeout(stillTimer);
+    stillTimer = setTimeout(() => {
+      stillTimer = null;
+      // Never with our own bar in the picture; hide() starts this again when it closes.
+      if (on && !document.hidden && !open) ask("still");
+    }, STILL);
+  }
+
+  const MOVES = ["scroll", "click", "input", "resize", "load"];
+
   function hide() {
     clearTimeout(openTimer);
     clearTimeout(closeTimer);
     openTimer = closeTimer = null;
-    open = false;
+    if (open) {
+      open = false;
+      setTimeout(moved, 200); // once it has slid away
+    }
     disarm();
     bar?.classList.remove("open", "instant");
   }
@@ -381,11 +402,14 @@
     hide();
     uncover();
     window.removeEventListener("mousemove", onMove, true);
+    clearTimeout(stillTimer);
+    for (const type of MOVES) window.removeEventListener(type, moved, true);
     document.documentElement.removeEventListener("mouseleave", onLeave);
     host?.remove();
   }
 
   window.addEventListener("mousemove", onMove, true);
+  for (const type of MOVES) window.addEventListener(type, moved, { capture: true, passive: true });
   document.documentElement.addEventListener("mouseleave", onLeave);
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -393,6 +417,7 @@
     if (msg.type === "state" && msg.on !== on) {
       on = msg.on;
       if (!on) hide();
+      moved();
       if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", raise, { once: true });
       } else {
@@ -410,6 +435,7 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return hide();
     slide();
+    moved();
     if (open) closeSoon(1500); // stays if the pointer is on the bar
   });
 

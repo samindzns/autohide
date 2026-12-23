@@ -26,7 +26,7 @@ To use it on PDFs and other files on your computer, open the extension's **Detai
 
 ## Permissions
 
-Autohide needs access to all sites so it can notice the mouse at the top of any page, and to your tabs so it can list them. It makes no network requests of its own and collects nothing.
+Autohide needs access to all sites so it can notice the mouse at the top of any page, and to your tabs so it can list them. It makes no network requests of its own and collects nothing. For the slide, it keeps pictures of up to 8 recent tabs in memory. They never leave your computer, and they are gone when you turn Autohide off or close Chrome.
 
 ## Made by
 

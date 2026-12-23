@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Autohide",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Hides all of Chrome's bars while you work. Touch the top of the screen to see your tabs.",
   "minimum_chrome_version": "116",
   "permissions": ["tabs", "storage", "scripting", "favicon"],
